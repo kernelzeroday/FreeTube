@@ -222,6 +222,10 @@ async function loadVideosForSubscriptionsFromRemote() {
   lastRemoteRefreshSuccessTimestamp.value = Date.now()
 
   store.dispatch('batchUpdateSubscriptionDetails', subscriptionUpdates)
+
+  if (store.getters.getSubscriptionRetentionMode === 'size') {
+    store.dispatch('pruneSubscriptionCacheBySize')
+  }
 }
 
 async function getChannelShortsLocal(channel, failedAttempts = 0) {

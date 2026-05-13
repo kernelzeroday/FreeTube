@@ -3,10 +3,13 @@
     <FtLoader
       v-if="isLoading"
     />
-    <div
+    <details
       v-if="!isLoading && errorChannels.length !== 0"
+      class="errorChannelsDetails"
     >
-      <h3> {{ $t("Subscriptions.Error Channels") }}</h3>
+      <summary>
+        {{ $t("Subscriptions.Error Channels Count", { count: errorChannels.length }) }}
+      </summary>
       <FtFlexBox>
         <FtChannelBubble
           v-for="channel in errorChannels"
@@ -16,9 +19,23 @@
           :channel-thumbnail="channel.thumbnail"
         />
       </FtFlexBox>
-    </div>
+    </details>
     <FtFlexBox
-      v-if="!isLoading && activeVideoList.length === 0"
+      v-if="!isLoading && videoList.length > 0"
+      class="searchRow"
+    >
+      <FtInput
+        :placeholder="$t('Subscriptions.Search subscriptions')"
+        :value="searchQuery"
+        is-search
+        :show-action-button="false"
+        show-clear-text-button
+        @input="onSearchInput"
+        @clear="onSearchClear"
+      />
+    </FtFlexBox>
+    <FtFlexBox
+      v-if="!isLoading && displayedVideoList.length === 0"
     >
       <p
         v-if="!activeProfileHasSubscriptions"
@@ -33,6 +50,12 @@
         {{ $t("Subscriptions.Disabled Automatic Fetching") }}
       </p>
       <p
+        v-else-if="searchQuery.length > 0"
+        class="message"
+      >
+        {{ $t("Subscriptions.No search results") }}
+      </p>
+      <p
         v-else
         class="message"
       >
@@ -40,13 +63,13 @@
       </p>
     </FtFlexBox>
     <FtElementList
-      v-if="!isLoading && activeVideoList.length > 0"
-      :data="activeVideoList"
+      v-if="!isLoading && displayedVideoList.length > 0"
+      :data="displayedVideoList"
       :use-channels-hidden-preference="false"
       :display="isCommunity ? 'list' : ''"
     />
     <FtAutoLoadNextPageWrapper
-      v-if="!isLoading && videoList.length > dataLimit"
+      v-if="!isLoading && searchedVideoList.length > dataLimit"
       @load-next-page="increaseLimit"
     >
       <FtFlexBox>
@@ -76,6 +99,7 @@ import FtButton from '../FtButton/FtButton.vue'
 import FtChannelBubble from '../FtChannelBubble/FtChannelBubble.vue'
 import FtElementList from '../FtElementList/FtElementList.vue'
 import FtFlexBox from '../ft-flex-box/ft-flex-box.vue'
+import FtInput from '../FtInput/FtInput.vue'
 import FtLoader from '../FtLoader/FtLoader.vue'
 import FtRefreshWidget from '../FtRefreshWidget/FtRefreshWidget.vue'
 
@@ -124,11 +148,36 @@ const subscriptionLimit = sessionStorage.getItem('subscriptionLimit')
 
 const dataLimit = ref(subscriptionLimit !== null ? parseInt(subscriptionLimit) : props.initialDataLimit)
 
-const activeVideoList = computed(() => {
-  if (filteredVideoList.value.length < dataLimit.value) {
+const searchQuery = ref('')
+
+function onSearchInput(value) {
+  searchQuery.value = value ?? ''
+}
+
+function onSearchClear() {
+  searchQuery.value = ''
+}
+
+const searchedVideoList = computed(() => {
+  const query = searchQuery.value.trim().toLowerCase()
+  if (query.length === 0) {
     return filteredVideoList.value
+  }
+  return filteredVideoList.value.filter((entry) => {
+    const haystack = [
+      entry.title,
+      entry.author,
+      entry.postText
+    ].filter(s => typeof s === 'string')
+    return haystack.some(s => s.toLowerCase().includes(query))
+  })
+})
+
+const displayedVideoList = computed(() => {
+  if (searchedVideoList.value.length < dataLimit.value) {
+    return searchedVideoList.value
   } else {
-    return filteredVideoList.value.slice(0, dataLimit.value)
+    return searchedVideoList.value.slice(0, dataLimit.value)
   }
 })
 

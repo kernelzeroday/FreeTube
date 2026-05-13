@@ -293,6 +293,11 @@ const state = {
   screenshotFilenamePattern: '%Y%M%D-%H%N%S',
   settingsSectionSortEnabled: false,
   fetchSubscriptionsAutomatically: true,
+  // 'age' | 'count' | 'size' — see _mergeAndPrune in datastores/handlers/base.js
+  subscriptionRetentionMode: 'age',
+  subscriptionRetentionAgeDays: 90,
+  subscriptionRetentionCountPerChannel: 500,
+  subscriptionRetentionSizeMb: 500,
   settingsPassword: '',
   useDeArrowTitles: false,
   useDeArrowThumbnails: false,
@@ -616,6 +621,12 @@ const customActions = {
 
           case SyncEvents.SUBSCRIPTION_CACHE.UPDATE_COMMUNITY_POSTS_BY_CHANNEL:
             commit('updatePostsCacheByChannel', data)
+            break
+
+          case SyncEvents.SUBSCRIPTION_CACHE.PRUNE_BY_SIZE:
+            // Disk state changed under us in another window. Reload so we don't keep
+            // serving evicted videos from in-memory cache.
+            dispatch('grabAllSubscriptions')
             break
 
           case SyncEvents.GENERAL.DELETE_MULTIPLE:

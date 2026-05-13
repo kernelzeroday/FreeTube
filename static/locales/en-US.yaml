@@ -121,6 +121,7 @@ Subscriptions:
   Subscriptions: Subscriptions
   # channels that were likely deleted
   Error Channels: Channels with Errors
+  Error Channels Count: 'Channels with Errors ({count})'
   This profile has a large number of subscriptions. Forcing RSS to avoid rate limiting: This
     profile has a large number of subscriptions.  Forcing RSS to avoid rate limiting
   'Your Subscription list is currently empty. Start adding subscriptions to see them here.': Your Subscription list is currently empty. If you want to import your subscriptions you can go to Data Settings and select Import Subscriptions or you can search for a channel and subscribe to them.
@@ -131,6 +132,8 @@ Subscriptions:
   Load More Posts: Load More Posts
   Subscriptions Tabs: Subscriptions Tabs
   All Subscription Tabs Hidden: 'All subscription tabs are hidden. To see content here, please unhide some tabs in the "{subsection}" section in "{settingsSection}".'
+  Search subscriptions: Search subscriptions
+  No search results: No matches in your saved subscription history.
 More: More
 Channels:
   Channels: Channels
@@ -533,6 +536,14 @@ Settings:
     'Limit the number of videos displayed for each channel': 'Limit the number of videos displayed for each channel'
     To: To
     Confirm Before Unsubscribing: Confirm Before Unsubscribing
+    History Retention: Subscription History Retention
+    Retention Mode: Retention Mode
+    By Age: By age (days)
+    By Count per Channel: By count per channel
+    By Total Size: By total size on disk
+    Keep videos newer than (days): Keep videos newer than (days)
+    Keep newest N per channel: Keep newest N per channel
+    Maximum cache size (MB): Maximum cache size (MB)
   Distraction Free Settings:
     Distraction Free Settings: Distraction Free
     Sections:

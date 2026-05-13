@@ -192,6 +192,13 @@ class SubscriptionCache {
     )
   }
 
+  static pruneBySize(maxBytes) {
+    return window.ftElectron.dbSubscriptionCache(
+      DBActions.SUBSCRIPTION_CACHE.PRUNE_BY_SIZE,
+      { maxBytes }
+    )
+  }
+
   static deleteMultipleChannels(channelIds) {
     return window.ftElectron.dbSubscriptionCache(DBActions.GENERAL.DELETE_MULTIPLE, channelIds)
   }

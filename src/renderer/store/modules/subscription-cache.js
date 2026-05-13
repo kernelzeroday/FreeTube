@@ -80,8 +80,8 @@ const actions = {
 
   async updateSubscriptionVideosCacheByChannel({ commit }, { channelId, videos, timestamp = new Date() }) {
     try {
-      await DBSubscriptionCacheHandlers.updateVideosByChannelId(channelId, videos, timestamp)
-      commit('updateVideoCacheByChannel', { channelId, entries: videos, timestamp })
+      const merged = await DBSubscriptionCacheHandlers.updateVideosByChannelId(channelId, videos, timestamp)
+      commit('updateVideoCacheByChannel', { channelId, entries: merged ?? videos, timestamp })
     } catch (errMessage) {
       console.error(errMessage)
     }
@@ -89,8 +89,8 @@ const actions = {
 
   async updateSubscriptionShortsCacheByChannel({ commit }, { channelId, videos, timestamp = new Date() }) {
     try {
-      await DBSubscriptionCacheHandlers.updateShortsByChannelId(channelId, videos, timestamp)
-      commit('updateShortsCacheByChannel', { channelId, entries: videos, timestamp })
+      const merged = await DBSubscriptionCacheHandlers.updateShortsByChannelId(channelId, videos, timestamp)
+      commit('updateShortsCacheByChannel', { channelId, entries: merged ?? videos, timestamp })
     } catch (errMessage) {
       console.error(errMessage)
     }
@@ -107,8 +107,8 @@ const actions = {
 
   async updateSubscriptionLiveCacheByChannel({ commit }, { channelId, videos, timestamp = new Date() }) {
     try {
-      await DBSubscriptionCacheHandlers.updateLiveStreamsByChannelId(channelId, videos, timestamp)
-      commit('updateLiveCacheByChannel', { channelId, entries: videos, timestamp })
+      const merged = await DBSubscriptionCacheHandlers.updateLiveStreamsByChannelId(channelId, videos, timestamp)
+      commit('updateLiveCacheByChannel', { channelId, entries: merged ?? videos, timestamp })
     } catch (errMessage) {
       console.error(errMessage)
     }
@@ -116,8 +116,22 @@ const actions = {
 
   async updateSubscriptionPostsCacheByChannel({ commit }, { channelId, posts, timestamp = new Date() }) {
     try {
-      await DBSubscriptionCacheHandlers.updateCommunityPostsByChannelId(channelId, posts, timestamp)
-      commit('updatePostsCacheByChannel', { channelId, entries: posts, timestamp })
+      const merged = await DBSubscriptionCacheHandlers.updateCommunityPostsByChannelId(channelId, posts, timestamp)
+      commit('updatePostsCacheByChannel', { channelId, entries: merged ?? posts, timestamp })
+    } catch (errMessage) {
+      console.error(errMessage)
+    }
+  },
+
+  async pruneSubscriptionCacheBySize({ dispatch, rootGetters }) {
+    // Size-based pruning relies on fs.stat against subscription-cache.db, which the web build
+    // can't read. Skip silently on web.
+    if (!process.env.IS_ELECTRON) { return }
+    try {
+      const mb = rootGetters.getSubscriptionRetentionSizeMb ?? 500
+      await DBSubscriptionCacheHandlers.pruneBySize(mb * 1024 * 1024)
+      // Disk state diverged from in-memory Vuex — reload to converge.
+      await dispatch('grabAllSubscriptions')
     } catch (errMessage) {
       console.error(errMessage)
     }

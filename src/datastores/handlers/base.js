@@ -1,5 +1,13 @@
 import * as db from '../index'
 
+// `fs` is only available in the Electron main process. Gating the require with
+// `process.env.IS_ELECTRON_MAIN` lets webpack's DefinePlugin dead-code-eliminate it
+// from the renderer and web bundles (which re-export from this file via web.js).
+let _statSync = null
+if (process.env.IS_ELECTRON_MAIN) {
+  _statSync = require('fs').statSync
+}
+
 class Settings {
   static async find() {
     const currentLocale = await db.settings.findOneAsync({ _id: 'currentLocale' })
@@ -287,33 +295,98 @@ class SearchHistory {
   }
 }
 
+const DEFAULT_RETENTION_MODE = 'age'
+const DEFAULT_RETENTION_AGE_DAYS = 90
+const DEFAULT_RETENTION_COUNT_PER_CHANNEL = 500
+
+async function _loadRetentionConfig() {
+  const [mode, ageDays, countPerChannel] = await Promise.all([
+    db.settings.findOneAsync({ _id: 'subscriptionRetentionMode' }),
+    db.settings.findOneAsync({ _id: 'subscriptionRetentionAgeDays' }),
+    db.settings.findOneAsync({ _id: 'subscriptionRetentionCountPerChannel' })
+  ])
+
+  return {
+    mode: mode?.value ?? DEFAULT_RETENTION_MODE,
+    ageDays: ageDays?.value ?? DEFAULT_RETENTION_AGE_DAYS,
+    countPerChannel: countPerChannel?.value ?? DEFAULT_RETENTION_COUNT_PER_CHANNEL
+  }
+}
+
+/**
+ * Merge `incoming` entries into `existing`, deduplicated by `idKey` (incoming wins on conflict
+ * so updated metadata such as viewCount is preserved). Then applies the active retention prune
+ * (age or count). The size mode is handled separately by `pruneBySize` after a refresh batch.
+ *
+ * @param {any[]} existing
+ * @param {any[]} incoming
+ * @param {string} idKey videoId for videos/shorts/lives, postId for community posts
+ * @param {string} timestampKey `published` for videos/shorts/lives, `publishedTime` for posts
+ * @param {{ mode: string, ageDays: number, countPerChannel: number }} retentionConfig
+ * @returns {any[]} merged + pruned, sorted newest first by the timestamp field when present
+ */
+function _mergeAndPrune(existing, incoming, idKey, timestampKey, retentionConfig) {
+  const existingArr = Array.isArray(existing) ? existing : []
+  const incomingArr = Array.isArray(incoming) ? incoming : []
+
+  // Incoming wins on dedup (newer metadata e.g. viewCount, title edits)
+  const merged = new Map()
+  for (const entry of existingArr) {
+    const id = entry?.[idKey]
+    if (id != null) merged.set(id, entry)
+  }
+  for (const entry of incomingArr) {
+    const id = entry?.[idKey]
+    if (id != null) merged.set(id, entry)
+  }
+
+  let result = Array.from(merged.values())
+
+  // Entries without a timestamp sink to the bottom (count-mode evicts them first, age-mode keeps them).
+  result.sort((a, b) => (b?.[timestampKey] ?? 0) - (a?.[timestampKey] ?? 0))
+
+  if (retentionConfig.mode === 'age') {
+    const cutoff = Date.now() - retentionConfig.ageDays * 86_400_000
+    result = result.filter(entry => entry?.[timestampKey] == null || entry[timestampKey] >= cutoff)
+  } else if (retentionConfig.mode === 'count') {
+    if (result.length > retentionConfig.countPerChannel) {
+      result = result.slice(0, retentionConfig.countPerChannel)
+    }
+  }
+  // 'size' mode is a no-op here — handled by pruneBySize after refresh completes.
+
+  return result
+}
+
 class SubscriptionCache {
   static find() {
     return db.subscriptionCache.findAsync({})
   }
 
-  static updateVideosByChannelId(channelId, entries, timestamp) {
-    return db.subscriptionCache.updateAsync(
+  static async _mergeField(channelId, field, timestampField, incoming, timestamp, idKey, entryTimestampKey) {
+    const retentionConfig = await _loadRetentionConfig()
+    const existingDoc = await db.subscriptionCache.findOneAsync({ _id: channelId })
+    const merged = _mergeAndPrune(existingDoc?.[field], incoming, idKey, entryTimestampKey, retentionConfig)
+
+    await db.subscriptionCache.updateAsync(
       { _id: channelId },
-      { $set: { videos: entries, videosTimestamp: timestamp } },
+      { $set: { [field]: merged, [timestampField]: timestamp } },
       { upsert: true }
     )
+
+    return merged
+  }
+
+  static updateVideosByChannelId(channelId, entries, timestamp) {
+    return SubscriptionCache._mergeField(channelId, 'videos', 'videosTimestamp', entries, timestamp, 'videoId', 'published')
   }
 
   static updateLiveStreamsByChannelId(channelId, entries, timestamp) {
-    return db.subscriptionCache.updateAsync(
-      { _id: channelId },
-      { $set: { liveStreams: entries, liveStreamsTimestamp: timestamp } },
-      { upsert: true }
-    )
+    return SubscriptionCache._mergeField(channelId, 'liveStreams', 'liveStreamsTimestamp', entries, timestamp, 'videoId', 'published')
   }
 
   static updateShortsByChannelId(channelId, entries, timestamp) {
-    return db.subscriptionCache.updateAsync(
-      { _id: channelId },
-      { $set: { shorts: entries, shortsTimestamp: timestamp } },
-      { upsert: true }
-    )
+    return SubscriptionCache._mergeField(channelId, 'shorts', 'shortsTimestamp', entries, timestamp, 'videoId', 'published')
   }
 
   static async updateShortsWithChannelPageShortsByChannelId(channelId, entries) {
@@ -353,11 +426,112 @@ class SubscriptionCache {
   }
 
   static updateCommunityPostsByChannelId(channelId, entries, timestamp) {
-    return db.subscriptionCache.updateAsync(
-      { _id: channelId },
-      { $set: { communityPosts: entries, communityPostsTimestamp: timestamp } },
-      { upsert: true }
-    )
+    return SubscriptionCache._mergeField(channelId, 'communityPosts', 'communityPostsTimestamp', entries, timestamp, 'postId', 'publishedTime')
+  }
+
+  /**
+   * Globally evict the oldest cached subscription entries (across all channels and all kinds
+   * — videos, shorts, liveStreams, communityPosts) until the on-disk size of
+   * subscription-cache.db is projected to fit within `maxBytes`. Called once after a refresh
+   * batch completes, never per-channel-merge. Runs `compactDatafileAsync` after deleting.
+   *
+   * @param {number} maxBytes
+   * @returns {Promise<{ pruned: number, beforeBytes: number, afterBytes: number }>}
+   */
+  static async pruneBySize(maxBytes) {
+    if (!_statSync) {
+      // Web build (and the Electron renderer, though it shouldn't reach here) — no fs.
+      return { pruned: 0, beforeBytes: 0, afterBytes: 0 }
+    }
+    const dbFilePath = db.subscriptionCache.filename
+    if (!dbFilePath) {
+      return { pruned: 0, beforeBytes: 0, afterBytes: 0 }
+    }
+
+    const statBefore = _statSync(dbFilePath, { throwIfNoEntry: false })
+    const beforeBytes = statBefore?.size ?? 0
+
+    if (beforeBytes <= maxBytes) {
+      return { pruned: 0, beforeBytes, afterBytes: beforeBytes }
+    }
+
+    const rows = await db.subscriptionCache.findAsync({})
+
+    // Flatten all entries with their location so we can rebuild rows after deletion.
+    /** @type {{ channelId: string, kind: 'videos'|'shorts'|'liveStreams'|'communityPosts', idKey: string, tsKey: string, id: string, ts: number }[]} */
+    const flat = []
+    for (const row of rows) {
+      const channelId = row._id
+      const collect = (kind, idKey, tsKey) => {
+        const arr = row[kind]
+        if (!Array.isArray(arr)) return
+        for (const entry of arr) {
+          const id = entry?.[idKey]
+          if (id == null) continue
+          flat.push({ channelId, kind, idKey, tsKey, id, ts: entry?.[tsKey] ?? 0 })
+        }
+      }
+      collect('videos', 'videoId', 'published')
+      collect('shorts', 'videoId', 'published')
+      collect('liveStreams', 'videoId', 'published')
+      collect('communityPosts', 'postId', 'publishedTime')
+    }
+
+    if (flat.length === 0) {
+      return { pruned: 0, beforeBytes, afterBytes: beforeBytes }
+    }
+
+    // Oldest first
+    flat.sort((a, b) => a.ts - b.ts)
+
+    const perRecordBytes = beforeBytes / flat.length
+    const overBy = beforeBytes - maxBytes
+    // 1.25x safety factor accounts for NeDB append-only log overhead before compaction.
+    const targetDeletions = Math.min(flat.length, Math.ceil((overBy / perRecordBytes) * 1.25))
+
+    /** @type {Map<string, Set<string>>} */
+    const deletions = new Map() // `${channelId}|${kind}` -> Set<id>
+    for (let i = 0; i < targetDeletions; i++) {
+      const { channelId, kind, id } = flat[i]
+      const key = `${channelId}|${kind}`
+      let set = deletions.get(key)
+      if (!set) {
+        set = new Set()
+        deletions.set(key, set)
+      }
+      set.add(id)
+    }
+
+    for (const row of rows) {
+      const channelId = row._id
+      const patch = {}
+      let touched = false
+      const applyDelete = (kind, idKey) => {
+        const set = deletions.get(`${channelId}|${kind}`)
+        if (!set || !Array.isArray(row[kind])) return
+        const filtered = row[kind].filter(entry => !set.has(entry?.[idKey]))
+        if (filtered.length !== row[kind].length) {
+          patch[kind] = filtered
+          touched = true
+        }
+      }
+      applyDelete('videos', 'videoId')
+      applyDelete('shorts', 'videoId')
+      applyDelete('liveStreams', 'videoId')
+      applyDelete('communityPosts', 'postId')
+      if (touched) {
+        await db.subscriptionCache.updateAsync({ _id: channelId }, { $set: patch })
+      }
+    }
+
+    await db.subscriptionCache.compactDatafileAsync()
+
+    const statAfter = _statSync(dbFilePath, { throwIfNoEntry: false })
+    return {
+      pruned: targetDeletions,
+      beforeBytes,
+      afterBytes: statAfter?.size ?? beforeBytes
+    }
   }
 
   static deleteMultipleChannels(channelIds) {

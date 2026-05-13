@@ -8,6 +8,21 @@
   color: var(--tertiary-text-color);
 }
 
+.errorChannelsDetails {
+  margin-block: 8px;
+}
+
+.errorChannelsDetails > summary {
+  cursor: pointer;
+  font-size: 1.05em;
+  font-weight: 600;
+  padding-block: 6px;
+}
+
+.searchRow {
+  margin-block-end: 8px;
+}
+
 @media only screen and (width <= 680px) {
   .card {
     inline-size: 90%;

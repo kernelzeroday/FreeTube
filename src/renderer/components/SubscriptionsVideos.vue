@@ -245,6 +245,10 @@ async function loadVideosForSubscriptionsFromRemote() {
   lastRemoteRefreshSuccessTimestamp.value = Date.now()
 
   store.dispatch('batchUpdateSubscriptionDetails', subscriptionUpdates)
+
+  if (store.getters.getSubscriptionRetentionMode === 'size') {
+    store.dispatch('pruneSubscriptionCacheBySize')
+  }
 }
 
 async function getChannelVideosLocalScraper(channel, failedAttempts = 0) {

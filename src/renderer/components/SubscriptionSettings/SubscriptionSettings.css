@@ -2,3 +2,14 @@
   inline-size: calc(100% - 44px);
   padding-inline-start: 44px;
 }
+
+.retentionBlock {
+  display: grid;
+  gap: 12px;
+  margin-block-start: 16px;
+  max-inline-size: 540px;
+}
+
+.retentionTitle {
+  margin-block-end: 0;
+}
