@@ -21,20 +21,6 @@
       </FtFlexBox>
     </details>
     <FtFlexBox
-      v-if="!isLoading && videoList.length > 0"
-      class="searchRow"
-    >
-      <FtInput
-        :placeholder="$t('Subscriptions.Search subscriptions')"
-        :value="searchQuery"
-        is-search
-        :show-action-button="false"
-        show-clear-text-button
-        @input="onSearchInput"
-        @clear="onSearchClear"
-      />
-    </FtFlexBox>
-    <FtFlexBox
       v-if="!isLoading && displayedVideoList.length === 0"
     >
       <p
@@ -92,14 +78,13 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import FtAutoLoadNextPageWrapper from '../FtAutoLoadNextPageWrapper.vue'
 import FtButton from '../FtButton/FtButton.vue'
 import FtChannelBubble from '../FtChannelBubble/FtChannelBubble.vue'
 import FtElementList from '../FtElementList/FtElementList.vue'
 import FtFlexBox from '../ft-flex-box/ft-flex-box.vue'
-import FtInput from '../FtInput/FtInput.vue'
 import FtLoader from '../FtLoader/FtLoader.vue'
 import FtRefreshWidget from '../FtRefreshWidget/FtRefreshWidget.vue'
 
@@ -148,15 +133,9 @@ const subscriptionLimit = sessionStorage.getItem('subscriptionLimit')
 
 const dataLimit = ref(subscriptionLimit !== null ? parseInt(subscriptionLimit) : props.initialDataLimit)
 
-const searchQuery = ref('')
-
-function onSearchInput(value) {
-  searchQuery.value = value ?? ''
-}
-
-function onSearchClear() {
-  searchQuery.value = ''
-}
+// Provided by src/renderer/views/Subscriptions/Subscriptions.vue so a single query input
+// shared across all four tabs can sit alongside the page title.
+const searchQuery = inject('subscriptionsSearchQuery', ref(''))
 
 const searchedVideoList = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()

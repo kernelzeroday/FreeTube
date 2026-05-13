@@ -1,13 +1,26 @@
 <template>
   <div>
     <FtCard class="card">
-      <h2>
-        <FontAwesomeIcon
-          :icon="['fas', 'rss']"
-          class="subscriptionIcon"
+      <div class="titleRow">
+        <h2 class="titleText">
+          <FontAwesomeIcon
+            :icon="['fas', 'rss']"
+            class="subscriptionIcon"
+          />
+          {{ $t("Subscriptions.Subscriptions") }}
+        </h2>
+        <FtInput
+          v-if="activeSubscriptionList.length > 0"
+          class="titleSearch"
+          :placeholder="$t('Subscriptions.Search subscriptions')"
+          :value="searchQuery"
+          is-search
+          :show-action-button="false"
+          show-clear-text-button
+          @input="onSearchInput"
+          @clear="onSearchClear"
         />
-        {{ $t("Subscriptions.Subscriptions") }}
-      </h2>
+      </div>
       <FtFlexBox
         class="tabs"
         role="tablist"
@@ -126,16 +139,29 @@
 
 <script setup>
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome'
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, provide, ref, useTemplateRef, watch } from 'vue'
 
 import FtCard from '../../components/ft-card/ft-card.vue'
 import FtFlexBox from '../../components/ft-flex-box/ft-flex-box.vue'
+import FtInput from '../../components/FtInput/FtInput.vue'
 import SubscriptionsVideos from '../../components/SubscriptionsVideos.vue'
 import SubscriptionsLive from '../../components/SubscriptionsLive.vue'
 import SubscriptionsShorts from '../../components/SubscriptionsShorts.vue'
 import SubscriptionsPosts from '../../components/SubscriptionsPosts.vue'
 
 import store from '../../store/index'
+
+const searchQuery = ref('')
+// Inject point lives in src/renderer/components/SubscriptionsTabUi/SubscriptionsTabUi.vue
+provide('subscriptionsSearchQuery', searchQuery)
+
+function onSearchInput(value) {
+  searchQuery.value = value ?? ''
+}
+
+function onSearchClear() {
+  searchQuery.value = ''
+}
 
 /** @type {import('vue').ComputedRef<boolean>} */
 const hideSubscriptionsVideos = computed(() => {

@@ -4,6 +4,29 @@
   margin-inline: auto;
 }
 
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.titleText {
+  flex: 0 1 auto;
+  margin-inline-end: auto;
+}
+
+.titleSearch {
+  flex: 1 1 240px;
+  max-inline-size: 360px;
+}
+
+/* FtInput's .search variant ships `inset-block-start: 12px` for the clear button,
+   which sits ~7.5px below center against the 45px input. Override locally. */
+.titleSearch :deep(.clearInputTextButton) {
+  inset-block-start: 5px;
+}
+
 .message {
   color: var(--tertiary-text-color);
 }
